@@ -22,8 +22,8 @@ const ctx = createScene(document.getElementById('app')!);
 async function start() {
   const poseControlView = { showAll: false };
   const tabs: Record<string, TabHandle> = {
+    '局部 IK': createPoseIkTab(ctx, poseControlView, 'legacy'),
     'Fullbody IK': createPoseIkTab(ctx, poseControlView, 'fullbody'),
-    '原始 IK': createPoseIkTab(ctx, poseControlView, 'legacy'),
   };
   const tabsEl = document.getElementById('tabs')!;
   let active: TabHandle | null = null;

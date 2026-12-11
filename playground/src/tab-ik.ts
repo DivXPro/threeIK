@@ -74,7 +74,7 @@ export function createLegacyPoseEngine({ rig, facing }: LoadedCharacter, camera:
   const landmarkRings = new Map<string, RotateRings>([['hips:front', hips.rings!], ['chest:front', chest.rings]]);
   const middleControls = new Map<string, { limb: LimbControlHandle; bone: Object3D }>();
   const translatedControls = new Map<string, DragTarget>([['spine', spine.target], ['chest', spine.target]]);
-  const modifiers = gui.addFolder('原始 IK 参数');
+  const modifiers = gui.addFolder('局部 IK 参数');
   const limbs: LimbControlHandle[] = [];
   for (const side of ['Left', 'Right'] as const) {
     const suffix = side[0];

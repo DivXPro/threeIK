@@ -140,7 +140,7 @@ export function createPoseIkTab(ctx: PlaygroundContext, view: PoseControlView, e
       };
       captureTorso();
 
-      const gui = new GUI({ title: engine === 'legacy' ? '原始 IK' : 'Fullbody IK' });
+      const gui = new GUI({ title: engine === 'legacy' ? '局部 IK' : 'Fullbody IK' });
       const legacy = engine === 'legacy' ? createLegacyPoseEngine(loaded, ctx.camera, gui) : undefined;
       const points = new Set<ControlPoint>();
       let selected: ControlPoint | null = null;

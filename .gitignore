@@ -3,3 +3,5 @@ dist/
 playground/public/*.glb
 .claude/
 .playwright-mcp/
+/crates/threeik-core/target/
+/src/fullbody/kernel.js

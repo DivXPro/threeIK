@@ -1,6 +1,6 @@
 {
   "name": "@dreamerbird/threeik",
-  "version": "0.2.2",
+  "version": "0.3.0",
   "description": "Humanoid skeleton editing and IK library for three.js, ported from Godot's skeleton architecture",
   "type": "module",
   "main": "./dist/index.js",
@@ -13,18 +13,24 @@
     "./controls": {
       "types": "./dist/controls/index.d.ts",
       "import": "./dist/controls/index.js"
+    },
+    "./fullbody": {
+      "types": "./dist/fullbody/index.d.ts",
+      "import": "./dist/fullbody/index.js"
     }
   },
   "files": [
-    "dist"
+    "dist",
+    "LICENSE.fullbody-pose-maker"
   ],
   "scripts": {
-    "build": "tsup",
-    "dev": "tsup --watch",
-    "test": "vitest run",
-    "test:watch": "vitest",
+    "build": "npm run build:wasm && tsup",
+    "dev": "npm run build:wasm && tsup --watch",
+    "test": "npm run build:wasm && vitest run",
+    "test:watch": "npm run build:wasm && vitest",
     "typecheck": "tsc --noEmit",
-    "playground": "npm --prefix playground run dev"
+    "playground": "npm --prefix playground run dev",
+    "build:wasm": "node scripts/build-wasm.mjs"
   },
   "peerDependencies": {
     "three": ">=0.160.0"
@@ -39,5 +45,12 @@
   "repository": {
     "type": "git",
     "url": "git+https://github.com/DivXPro/threeIK.git"
+  },
+  "typesVersions": {
+    "*": {
+      "fullbody": [
+        "dist/fullbody/index.d.ts"
+      ]
+    }
   }
 }

@@ -6,7 +6,7 @@ import type { PlaygroundContext, TabHandle } from './main';
 import { isPoseControlVisible, POSE_CONTROL_COLOR, setPoseMarkerShape, type PoseControlView } from './pose-controls';
 import { createPoseLandmarks, type Landmark } from './pose-landmarks';
 import { createLegacyPoseEngine } from './tab-ik';
-import { solveIK, type IKConstraint } from './vendor/fullbody-pose-maker/ik';
+import { FullbodySolver, type IKConstraint } from '@dreamerbird/threeik/fullbody';
 
 const TORSO_BONES = new Set(['Hips', 'Spine', 'Spine1', 'Spine2', 'Neck', 'Head'].map(name => `mixamorig${name}`));
 type ControlTier = 'primary' | 'joint' | 'detail';
@@ -368,6 +368,7 @@ export function createPoseIkTab(ctx: PlaygroundContext, view: PoseControlView, e
       };
       window.addEventListener('keydown', onKey);
 
+      const solver = new FullbodySolver();
       const solveFullbody = () => {
         const constraints: IKConstraint[] = [];
         const support: Vector3[] = [];
@@ -389,7 +390,8 @@ export function createPoseIkTab(ctx: PlaygroundContext, view: PoseControlView, e
             { ...chest, posWeight: stability, rotWeight: 0.8 * stability },
           );
         }
-        solveIK(constraints, 6, 0.12, {
+        solver.solve(constraints, {
+          iterations: 6, step: 0.12,
           allowRootTranslation: !lockTorso, lockedBones: lockTorso ? lockedTorsoBones : undefined,
           rootStep: 0.15 * (1 - 0.3 * stability), rootClamp: 0.06, comSupport: support,
           comGain: 0.03 * (1 - stability), rotGain: 0.5,
@@ -417,13 +419,14 @@ export function createPoseIkTab(ctx: PlaygroundContext, view: PoseControlView, e
 
       const debug = (window as unknown as { __threeik: Record<string, unknown> }).__threeik;
       debug.rig = rig;
-      debug.poseIk = { engine, points, root };
+      debug.poseIk = { engine, points, root, solver };
       if (legacy) debug.ctl = legacy.controls;
       else debug.fullbodyIk = debug.poseIk;
       dispose = () => {
         savedControls = [...points].map(({ id, label, boneName, channels, tier, landmark, positionEnabled, rotationEnabled }) => ({
           id, label, boneName, channels, tier, landmark, positionEnabled, rotationEnabled,
         }));
+        solver.dispose();
         unsubscribe();
         dom.removeEventListener('pointerdown', pickNearest, true);
         dom.removeEventListener('pointerup', onPointerUp);

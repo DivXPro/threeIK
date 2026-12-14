@@ -1,6 +1,6 @@
 {
   "name": "@dreamerbird/threeik",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Humanoid skeleton editing and IK library for three.js, ported from Godot's skeleton architecture",
   "type": "module",
   "main": "./dist/index.js",

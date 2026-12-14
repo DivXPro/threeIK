@@ -10,6 +10,28 @@ npm i @dreamerbird/threeik three
 
 `three` 为 peer 依赖（>= 0.160.0）；除此之外无运行时依赖。
 
+## 0.4.0 动画脚部约束
+
+每个角色创建一个 `SkeletonRig`，把 `FootPlacementModifier` 添加到修改器管线。宿主负责分析落脚时段和地面，传入世界空间的踝关节目标。强度从 0 到 1。位置与骨盆最大补偿量使用同一世界单位。
+
+```ts
+import { SkeletonRig, FootPlacementModifier } from '@dreamerbird/threeik'
+import type { FootPlacementTarget } from '@dreamerbird/threeik'
+
+const rig = new SkeletonRig(rootBone)
+const feet = new FootPlacementModifier('Hips')
+rig.addModifier(feet)
+
+function afterSampling(targets: FootPlacementTarget[]) {
+  feet.setTargets(targets, 0.15)
+  rig.solveSample()
+}
+```
+
+每次调用前，先写入该时刻的完整动画姿势、更新角色的世界变换。左右脚分别传入 `hip`、`knee`、`ankle` 骨骼名，以及 `position` 和 `weight`。可选 `pole` 引导膝盖，`rotation` 指定脚部世界朝向。抬起的脚从目标数组中移除。双骨链允许中间扭转骨，需保持祖先顺序。建议骨架使用均匀缩放。
+
+`solveSample()` 采集当前姿势，以零时间步运行修改器并刷新骨骼世界矩阵，适合跳帧和导出。调用方应根据绝对时间重建目标。仅需要腿部或骨盆求解时，可分别使用 `FootLockModifier` 和 `PelvisAdjustmentModifier`。
+
 ## 最小用例
 
 ```ts

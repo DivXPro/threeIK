@@ -16,7 +16,7 @@ export interface TwoBoneIKConfig {
   /** 中骨局部空间里指向 pole 的轴向（用于 roll 修正）；'none' 跳过 roll 修正 */
   poleDirection?: SecondaryDirection;
   poleDirectionVector?: Vector3;
-  /** 弯度增大时逐步加入自动扭转，并限制扭转速度。 */
+  /** 弯度增大时逐步加入自动扭转，并限制扭转速度。默认关闭；delta ≤ 0 时清空平滑历史。 */
   smoothPoleRoll?: boolean;
   extendEndBone?: boolean;
   endBoneDirection?: BoneDirection;
@@ -48,7 +48,7 @@ const POLE_ROLL_SPEED = MathUtils.degToRad(360);
 //                               仅当前链迭代内有效，任何其他语句不得写
 // - processJoints:              _v4(destination 副本) _v1(rootToDest/u) _v2(poleVec) _v3(detPlus)
 //                               均在 cacheCurrentJointRotations 调用前消费完，之后可被覆写；
-//                               末段写回用 _q1(root 新全局姿势) _q2(mid 局部姿势)
+//                               末段写回用 _q1(mid 父骨新全局姿势) _q2(mid 局部姿势)
 // - cacheCurrentJointRotations: swing 段 _v1(from/fromM) _v2(to/toM) _q1(swing)；
 //                               _q3(rootGpose) 与 _qp(parentGpose) 跨全程（含 roll 段）存活
 //   roll 段:                    _v1(poleDirLocal，k 计算后释放) _v2(poleDir，存活至 poleProj)
@@ -81,8 +81,7 @@ const _targetPole = new Vector3();
 
 /**
  * Godot TwoBoneIK3D 的解析双骨求解器（pole target + roll 修正）。
- * v1 简化：middle 必须是 root 的直接子骨，end 必须是 middle 的直接子骨
- * （Godot 允许 root-mid / mid-end 之间夹骨，v1 不支持，attach 时校验）。
+ * root → middle → end 必须在同一祖先链上。两段之间可夹扭转骨，保留其局部姿势。
  */
 export class TwoBoneIkModifier extends Modifier {
   private settings: TwoBoneIKSetting[] = [];
@@ -103,21 +102,10 @@ export class TwoBoneIkModifier extends Modifier {
       const rootBone = rig.boneIndex(config.rootBone);
       const middleBone = rig.boneIndex(config.middleBone);
       const endBone = rig.boneIndex(config.endBone);
-      if (rig.getParentIndex(middleBone) !== rootBone) {
-        throw ThreeIKError.invalidChain(`TwoBoneIK: "${config.middleBone}" must be a direct child of "${config.rootBone}" (v1)`);
-      }
-      if (rig.getParentIndex(endBone) !== middleBone) {
-        throw ThreeIKError.invalidChain(`TwoBoneIK: "${config.endBone}" must be a direct child of "${config.middleBone}" (v1)`);
-      }
-      // forward/length 取自子骨局部 rest 原点（与 IKChain.initJoints 同一约定）
       const rootInfo = makeInfo();
       const midInfo = makeInfo();
-      rig.getRestPosition(middleBone, rootInfo.forwardVector);
-      rootInfo.length = rootInfo.forwardVector.length();
-      rootInfo.forwardVector.normalize();
-      rig.getRestPosition(endBone, midInfo.forwardVector);
-      midInfo.length = midInfo.forwardVector.length();
-      midInfo.forwardVector.normalize();
+      readSegment(rig, rootBone, middleBone, rootInfo, true);
+      readSegment(rig, middleBone, endBone, midInfo, true);
       if (config.extendEndBone && (config.endBoneLength ?? 0) > 0) {
         // 虚拟端：mid 的长度替换为 endBone 轴向 * endBoneLength（求解以虚拟端点为目标）
         getBoneAxis(rig, endBone, config.endBoneDirection ?? 'from-parent', midInfo.forwardVector);
@@ -143,6 +131,10 @@ export class TwoBoneIkModifier extends Modifier {
 
   processModification(rig: SkeletonRig, delta: number): void {
     for (const s of this.settings) {
+      if (delta <= 0) {
+        s.poleRoll = null;
+        s.poleRollReference = 0;
+      }
       const destination = resolveObj(rig, s.config.target, _target);
       const poleDest = resolveObj(rig, s.config.poleTarget, _targetPole);
       if (!destination || !poleDest) continue;
@@ -152,6 +144,17 @@ export class TwoBoneIkModifier extends Modifier {
 
   /** translate TwoBoneIK3D::_process_joints（two_bone_ik_3d.cpp 780–843 行） */
   private processJoints(rig: SkeletonRig, s: TwoBoneIKSetting, destinationIn: Vector3, poleDest: Vector3, delta: number): void {
+    // 直链沿用 rest 缓存；夹骨的动画可能改变有效轴向和长度。
+    if (rig.getParentIndex(s.middleBone) !== s.rootBone) {
+      readSegment(rig, s.rootBone, s.middleBone, s.rootInfo, false);
+    }
+    if (rig.getParentIndex(s.endBone) !== s.middleBone && !(s.config.extendEndBone && (s.config.endBoneLength ?? 0) > 0)) {
+      readSegment(rig, s.middleBone, s.endBone, s.midInfo, false);
+    }
+    if (isZeroApprox(s.rootInfo.length) || isZeroApprox(s.midInfo.length)) return;
+    const total = s.rootInfo.length + s.midInfo.length;
+    s.cachedLengthSq = total * total;
+
     const destination = _v4.copy(destinationIn);
     rig.getGlobalPosePosition(s.rootBone, s.rootPos);
     const rootToDest = _v1.copy(destination).sub(s.rootPos);
@@ -192,8 +195,8 @@ export class TwoBoneIkModifier extends Modifier {
     this.cacheCurrentJointRotations(rig, s, poleDest, delta);
 
     rig.setPoseRotation(s.rootBone, s.rootInfo.currentLpose);
-    // mid 的局部姿势相对 root 当前全局姿势（Godot: get_local_pose_rotation）
-    rig.getGlobalPoseQuaternion(s.rootBone, _q1); // root 已写入，全局姿势同步后读取
+    // 用真实父骨的新全局姿势还原局部旋转，夹骨的局部旋转保持不动。
+    rig.getGlobalPoseQuaternion(rig.getParentIndex(s.middleBone), _q1);
     getLocalPoseRotation(_q1, s.midInfo.currentGpose, _q2);
     rig.setPoseRotation(s.middleBone, _q2);
   }
@@ -219,8 +222,11 @@ export class TwoBoneIkModifier extends Modifier {
     s.rootInfo.currentGpose.copy(parentGpose).multiply(s.rootInfo.currentLpose).normalize();
     const rootGpose = _q3.copy(s.rootInfo.currentGpose); // 专用临时
 
-    // mid（v1 直链：lrest = 当前 mid pose 旋转）
+    // 求解时将夹骨折入 mid 相对 root 的旋转，使 swing 和 roll 仍在双骨链上计算。
     rig.getPoseRotation(s.middleBone, s.midInfo.currentLrest);
+    for (let i = rig.getParentIndex(s.middleBone); i !== s.rootBone; i = rig.getParentIndex(i)) {
+      s.midInfo.currentLrest.premultiply(rig.getPoseRotation(i, _q1));
+    }
     s.midInfo.currentGrest.copy(rootGpose).multiply(s.midInfo.currentLrest).normalize();
     const fromM = _v1.copy(s.midInfo.forwardVector);
     const toM = xformQuatInv(s.midInfo.currentGrest, s.midInfo.currentVector, _v2).normalize();
@@ -299,6 +305,23 @@ export class TwoBoneIkModifier extends Modifier {
       })),
     };
   }
+}
+
+/** 从末骨原点逐层变换到段首局部空间；中间可有零长扭转骨。 */
+function readSegment(rig: SkeletonRig, start: number, end: number, info: SolverInfo, rest: boolean): void {
+  const offset = info.forwardVector;
+  if (rest) rig.getRestPosition(end, offset);
+  else rig.getPosePosition(end, offset);
+  for (let i = rig.getParentIndex(end); i !== start; i = rig.getParentIndex(i)) {
+    if (i < 0) {
+      throw ThreeIKError.invalidChain(`TwoBoneIK: "${rig.getBoneName(end)}" must be a descendant of "${rig.getBoneName(start)}"`);
+    }
+    const rotation = rest ? rig.getRestQuaternion(i, _q1) : rig.getPoseRotation(i, _q1);
+    const position = rest ? rig.getRestPosition(i, _v1) : rig.getPosePosition(i, _v1);
+    offset.applyQuaternion(rotation.normalize()).add(position);
+  }
+  info.length = offset.length();
+  offset.normalize();
 }
 
 function makeInfo(): SolverInfo {

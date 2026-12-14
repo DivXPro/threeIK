@@ -20,6 +20,101 @@ function makeTarget(x: number, y: number, z: number) {
 }
 
 describe('TwoBoneIkModifier', () => {
+  it('solves across animated twist bones on both segments without changing their local poses', () => {
+    const upper = new Bone(); upper.name = 'Upper'; upper.rotation.z = 0.2;
+    const twist = new Bone(); twist.name = 'ThighTwist'; twist.position.y = -0.4;
+    const helper = new Bone(); helper.name = 'Helper'; helper.rotation.y = 0.6;
+    const lower = new Bone(); lower.name = 'Lower'; lower.position.y = -0.6;
+    const calf = new Bone(); calf.name = 'CalfTwist'; calf.position.y = -1;
+    const foot = new Bone(); foot.name = 'Foot'; // 与末根扭转骨同原点
+    upper.add(twist); twist.add(helper); helper.add(lower); lower.add(calf); calf.add(foot);
+    const rig = new SkeletonRig(upper);
+    const target = makeTarget(0, -1.5, 0);
+    const pole = makeTarget(2, -1, 0);
+    const modifier = new TwoBoneIkModifier([{
+      rootBone: 'Upper', middleBone: 'Lower', endBone: 'Foot', target, poleTarget: pole, poleDirection: '+z',
+    }]);
+    rig.addModifier(modifier);
+    expect(modifier.getSetting(0).rootInfo.length).toBeCloseTo(1);
+    expect(modifier.getSetting(0).midInfo.length).toBeCloseTo(1);
+
+    for (const angle of [0, 0.4, -0.2]) {
+      twist.rotation.x = angle;
+      calf.rotation.y = -angle;
+      foot.position.set(0.1 * angle, -angle * angle, 0);
+      for (const bone of [twist, calf]) rig.setBasePoseRotation(rig.boneIndex(bone.name), bone.quaternion);
+      rig.setBasePosePosition(rig.boneIndex('Foot'), foot.position);
+      const preserved = [twist, helper, calf, foot].map(b => b.quaternion.clone());
+      rig.update(1 / 60);
+      expect(foot.getWorldPosition(new Vector3()).distanceTo(target.position)).toBeLessThan(1e-5);
+      expect(lower.getWorldPosition(new Vector3()).x).toBeGreaterThan(0.1);
+      [twist, helper, calf, foot].forEach((bone, i) => {
+        expect(bone.quaternion.angleTo(preserved[i]!)).toBeLessThan(1e-6);
+      });
+    }
+  });
+
+  it('keeps the current knee rotation when the target and pole already match a twisted leg', () => {
+    const rig = buildLeg();
+    const upper = rig.getBoneAt(0);
+    const lower = rig.getBoneAt(1);
+    const foot = rig.getBoneAt(2);
+    const twist = new Bone(); twist.name = 'Twist'; twist.rotation.y = 0.8;
+    upper.add(twist); twist.add(lower);
+    lower.rotation.x = 0.6;
+    const kneeRotation = lower.quaternion.clone();
+    rig.rebind(upper);
+    const target = new Object3D();
+    const poleTarget = new Object3D();
+    foot.getWorldPosition(target.position);
+    lower.getWorldPosition(poleTarget.position);
+    rig.addModifier(new TwoBoneIkModifier([{
+      rootBone: 'Upper', middleBone: 'Lower', endBone: 'Foot', target, poleTarget,
+    }]));
+    rig.update(0);
+    expect(lower.quaternion.angleTo(kneeRotation)).toBeLessThan(1e-6);
+    expect(foot.getWorldPosition(new Vector3()).distanceTo(target.position)).toBeLessThan(1e-6);
+  });
+
+  it.each([
+    ['Lower', 'Sibling', 'Foot'],
+    ['Upper', 'Lower', 'Sibling'],
+    ['Upper', 'Upper', 'Foot'],
+    ['Upper', 'Lower', 'Lower'],
+    ['Foot', 'Lower', 'Upper'],
+  ])('rejects invalid ancestry %s → %s → %s', (rootBone, middleBone, endBone) => {
+    const rig = buildLeg();
+    const sibling = new Bone(); sibling.name = 'Sibling'; sibling.position.x = 1;
+    rig.getBoneAt(0).add(sibling);
+    rig.rebind(rig.getBoneAt(0));
+    const modifier = new TwoBoneIkModifier([{
+      rootBone, middleBone, endBone, target: makeTarget(0, -1, 0), poleTarget: makeTarget(0, 0, 1),
+    }]);
+    expect(() => modifier.attach(rig)).toThrowError(expect.objectContaining({ code: 'INVALID_CHAIN' }));
+  });
+
+  it('discards the old roll reference when seeking or disabling smoothing', () => {
+    const rig = buildLeg();
+    const target = makeTarget(0, -1.5, 0);
+    const pole = makeTarget(1, -1, 0);
+    const modifier = new TwoBoneIkModifier([{
+      rootBone: 'Upper', middleBone: 'Lower', endBone: 'Foot', target, poleTarget: pole, poleDirection: '+z',
+    }]);
+    rig.addModifier(modifier);
+    rig.update(1 / 60);
+    const first = rig.getBoneAt(0).quaternion.clone();
+    modifier.updateConfig(0, { smoothPoleRoll: true });
+    target.position.y = -2;
+    pole.position.set(0, -1, 1);
+    rig.update(0);
+    expect(rig.getBoneAt(0).quaternion.angleTo(new Quaternion())).toBeLessThan(1e-6);
+    target.position.y = -1.5;
+    pole.position.set(1, -1, 0);
+    modifier.updateConfig(0, { smoothPoleRoll: false });
+    rig.update(1 / 60);
+    expect(rig.getBoneAt(0).quaternion.angleTo(first)).toBeLessThan(1e-6);
+  });
+
   it('bends the knee toward the pole target and lands the foot', () => {
     const rig = buildLeg();
     const target = makeTarget(0, -1.5, 0.5);

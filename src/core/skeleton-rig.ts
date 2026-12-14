@@ -360,6 +360,14 @@ export class SkeletonRig {
 
   // ---- update（Task 7 加入 modifier 管线）----
 
+  /** Solve the animation pose already sampled on the bones at an arbitrary time.
+   * Call after each fresh sample. A zero step resets temporal IK smoothing. */
+  solveSample(): void {
+    this.captureBasePose();
+    this.update(0);
+    this.bones[0]?.updateWorldMatrix(true, true);
+  }
+
   update(delta: number): void {
     this.seedWorkFromBase();
     this.markGlobalDirtySubtree(0); // work 整体重置，全局姿势全量失效

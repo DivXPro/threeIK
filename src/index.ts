@@ -21,6 +21,8 @@ export type { CopyTransformConfig } from './modifiers/constraints/copy-transform
 export { RollModifier } from './modifiers/constraints/roll';
 export type { RollConfig } from './modifiers/constraints/roll';
 
+export { FootPlacementModifier, FootLockModifier, PelvisAdjustmentModifier } from './modifiers/foot-placement';
+export type { FootPlacementTarget } from './modifiers/foot-placement';
 export { RootMotionModifier } from './modifiers/root-motion';
 
 export { RetargetModifier } from './retarget/retarget-modifier';
